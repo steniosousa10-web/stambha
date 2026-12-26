@@ -236,28 +236,36 @@ fn a_fault_in_an_alias_recovers_at_the_aliass_pc() {
 fn alias_table_prune_threshold_grows_geometrically_and_shrinks_after_eviction() {
     let mut machine = two_mappings(true);
     let owners = fetch_all(&mut machine, BASE);
+    let aliases = fetch_all(&mut machine, MOVED);
+    assert_eq!(owners.len(), (PAGES * BLOCKS) as usize);
+    assert_eq!(aliases.len(), (PAGES * BLOCKS) as usize);
     let live_slot = owners[0] as u32;
     let dead_slot = u32::MAX - 1;
     let bound = super::super::share_aliases::TABLE_BOUND;
 
     let mut table = machine.code.aliases.lock().unwrap();
-    // Seed a live table past TABLE_BOUND: one sweep runs and raises next_prune to 2 * live.
+    // Genuinely live entries (32 slots, 16 owners) keep their entries and raise next_prune to 2 * live.
+    table.test_set_next_prune(8);
+    assert!(table.test_prune_with_bound(&machine.code.blocks, 8));
+    let (slots, owners_len, next_prune) = table.test_state();
+    assert_eq!((slots, owners_len, next_prune), (32, 16, 64));
+    assert!(!table.test_prune_with_bound(&machine.code.blocks, 8));
+
+    // Recycled slots that now hold a different live block are dropped rather than kept as zombies.
+    table.test_set_next_prune(bound);
     table.test_seed(bound + 100, live_slot);
     assert!(table.prune_if_needed(&machine.code.blocks));
-    let (slots, owners_len, next_prune) = table.test_state();
-    assert!(slots >= bound + 100);
-    assert!(owners_len >= bound + 100);
-    assert_eq!(next_prune, slots * 2);
-    // Subsequent inserts below the doubled threshold do not trigger O(N) sweeps.
-    assert!(!table.prune_if_needed(&machine.code.blocks));
+    let (after_recycled_slots, after_recycled_owners, after_recycled_next) = table.test_state();
+    assert_eq!(
+        (after_recycled_slots, after_recycled_owners, after_recycled_next),
+        (32, 16, bound)
+    );
 
-    // When entries become dead and the threshold is reached again, dead slots
-    // are dropped and next_prune returns to TABLE_BOUND.
-    table.test_seed(next_prune, dead_slot);
+    // Dead slots that are no longer installed are dropped similarly and reset next_prune to TABLE_BOUND.
+    table.test_seed(bound + 100, dead_slot);
     assert!(table.prune_if_needed(&machine.code.blocks));
-    let (after_slots, _, after_next) = table.test_state();
-    assert!(after_slots < bound);
-    assert_eq!(after_next, bound);
+    let (after_dead_slots, after_dead_owners, after_dead_next) = table.test_state();
+    assert_eq!((after_dead_slots, after_dead_owners, after_dead_next), (32, 16, bound));
 }
 
 #[test]
@@ -401,5 +409,27 @@ fn a_run_that_ends_in_shared_code_of_a_part_chosen_to_go_goes_on() {
     choose_part_of(&machine, owner);
     assert!(machine.code.blocks.record(owner).live());
     ends_in_code_that_went(&mut machine, owner);
+    hub.board.grace.leave(0);
+}
+
+#[test]
+fn retiring_an_arena_part_removes_its_alias_table_entries() {
+    let mut memory = vec![0u8; 4 * 4096];
+    let (mut machine, hub) = board_of_two(&mut memory);
+    let Ok(Fetched::Block(owner)) = machine.fetch_block(BASE, false) else {
+        panic!("a block");
+    };
+    let Ok(Fetched::Block(alias)) = machine.fetch_block(MOVED, false) else {
+        panic!("an alias");
+    };
+    assert!(machine.code.blocks[alias].marks.alias());
+    let (slots, owners, _) = machine.code.aliases.lock().unwrap().test_state();
+    assert_eq!((slots, owners), (2, 1));
+    hub.board.grace.enter(0);
+    let part = choose_part_of(&machine, owner);
+    let range = machine.code.arena.as_ref().expect("an arena").range(part);
+    machine.evict_code(range);
+    let (after_slots, after_owners, _) = machine.code.aliases.lock().unwrap().test_state();
+    assert_eq!((after_slots, after_owners), (0, 0));
     hub.board.grace.leave(0);
 }

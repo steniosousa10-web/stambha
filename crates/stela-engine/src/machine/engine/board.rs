@@ -245,6 +245,8 @@ pub(super) struct Retirement {
     pub(super) pcs: Vec<u64>,
     /// Where the release of the range's cells goes on, once the blocks went.
     pub(super) cells: Option<u64>,
+    /// Whether the shared alias table may still hold entries in `range`.
+    pub(super) aliases: bool,
     /// TSC ticks of its steps, and how many.
     pub(super) ticks: u64,
     pub(super) steps: u64,
@@ -996,6 +998,11 @@ impl Code {
         cache.targets.release_cells(0..=u64::MAX);
         cache.targets.clear();
         cache.dispatchers.clear();
+        drop(cache);
+        self.aliases
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
     }
 }
 

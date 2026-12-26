@@ -101,27 +101,114 @@ impl Default for Table {
 }
 
 impl Table {
-    /// Drop entries whose slots are no longer installed once `slots` reaches
-    /// `next_prune`, then advance `next_prune` geometrically above the
-    /// surviving live count. Returns whether a sweep ran.
+    pub(super) fn is_empty(&self) -> bool {
+        self.slots.is_empty() && self.owners.is_empty()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.slots.clear();
+        self.owners.clear();
+        self.next_prune = TABLE_BOUND;
+    }
+
+    /// Drop entries whose slots no longer hold the matching installed block
+    /// once `slots` or `owners` reaches `next_prune`, then advance
+    /// `next_prune` geometrically above the surviving live count. Returns
+    /// whether a sweep ran.
     pub(super) fn prune_if_needed(&mut self, blocks: &board::Blocks) -> bool {
-        if self.slots.len() < self.next_prune {
+        self.prune_with_bound(blocks, TABLE_BOUND)
+    }
+
+    fn prune_with_bound(&mut self, blocks: &board::Blocks, min_bound: usize) -> bool {
+        if self.slots.len().max(self.owners.len()) < self.next_prune {
             return false;
         }
-        self.slots
-            .retain(|_, slot| blocks.installed(*slot as usize).is_some());
-        self.owners
-            .retain(|_, slot| blocks.installed(*slot as usize).is_some());
-        self.next_prune = self.slots.len().saturating_mul(2).max(TABLE_BOUND);
+        self.slots.retain(|&(code, page), slot| {
+            blocks
+                .installed(*slot as usize)
+                .is_some_and(|block| block.code.0 == code && block.pc & !PAGE == page)
+        });
+        self.owners.retain(|&code, slot| {
+            blocks
+                .installed(*slot as usize)
+                .is_some_and(|block| block.code.0 == code && block.marks.independent())
+        });
+        self.next_prune = self
+            .slots
+            .len()
+            .max(self.owners.len())
+            .saturating_mul(2)
+            .max(min_bound);
         true
+    }
+
+    /// Remove up to `most` entries whose code lies in `range` from
+    /// `slots` and `owners`. Returns the entries removed and whether any
+    /// entries in `range` remain.
+    pub(super) fn retire_range(
+        &mut self,
+        range: &core::ops::Range<usize>,
+        most: usize,
+    ) -> (usize, bool) {
+        if range.is_empty() || self.is_empty() {
+            return (0, false);
+        }
+        let limit = most.max(1);
+        let mut removed = 0;
+        while removed < limit {
+            let Some(key) = self
+                .slots
+                .range((range.start, 0)..(range.end, 0))
+                .next()
+                .map(|(&key, _)| key)
+            else {
+                break;
+            };
+            self.slots.remove(&key);
+            removed += 1;
+        }
+        while removed < limit {
+            let Some(key) = self
+                .owners
+                .range(range.start..range.end)
+                .next()
+                .map(|(&key, _)| key)
+            else {
+                break;
+            };
+            self.owners.remove(&key);
+            removed += 1;
+        }
+        let more = self
+            .slots
+            .range((range.start, 0)..(range.end, 0))
+            .next()
+            .is_some()
+            || self.owners.range(range.start..range.end).next().is_some();
+        (removed, more)
     }
 
     #[cfg(test)]
     pub(super) fn test_seed(&mut self, count: usize, slot: u32) {
         for i in 0..count {
-            self.slots.insert((i, 0), slot);
-            self.owners.insert(i, slot);
+            let code = usize::MAX - i;
+            self.slots.insert((code, 0), slot);
+            self.owners.insert(code, slot);
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_set_next_prune(&mut self, next: usize) {
+        self.next_prune = next;
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_prune_with_bound(
+        &mut self,
+        blocks: &board::Blocks,
+        min_bound: usize,
+    ) -> bool {
+        self.prune_with_bound(blocks, min_bound)
     }
 
     #[cfg(test)]
@@ -335,6 +422,7 @@ impl<H: Host, D: Devices> Machine<H, D> {
             .aliases
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        table.prune_if_needed(&self.code.blocks);
         table.owners.insert(block.code.0, index as u32);
         table
             .slots

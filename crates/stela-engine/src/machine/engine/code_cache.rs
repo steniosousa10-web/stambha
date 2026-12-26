@@ -31,6 +31,8 @@ pub(super) const YIELD_VISITS: u64 = 16;
 
 /// Cells one step of an eviction releases under the board's lock.
 const CELL_STEP: usize = 256;
+/// Shared alias table entries one step of an eviction removes under its lock.
+const ALIAS_STEP: usize = 256;
 /// The fetches a PE counts per ring part before it adds them to the ring's
 /// shared counts ([`Machine::entered`]).
 const ENTERED_BATCH: u32 = 64;
@@ -1357,6 +1359,11 @@ impl<H: Host, D: Devices> Machine<H, D> {
                 None => churn::Gone::Other,
             },
             cells: Some(range.start as u64),
+            aliases: !code
+                .aliases
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .is_empty(),
             range,
             slots,
             next: 0,
@@ -1469,12 +1476,24 @@ impl<H: Host, D: Devices> Machine<H, D> {
                 .targets
                 .release_some_cells(from..=job.range.end as u64 - 1, most);
             visits = most as u64;
+        } else if job.aliases {
+            let most = ALIAS_STEP.min(code.step_visits as usize);
+            let (removed, more) = code
+                .aliases
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .retire_range(&job.range, most);
+            job.aliases = more;
+            visits = removed as u64;
         }
         job.visits += visits;
         job.step_visits = job.step_visits.max(visits);
         job.ticks += board::timestamp().wrapping_sub(started);
         job.steps += 1;
-        job.next >= job.slots.len() && job.page.is_none() && job.cells.is_none()
+        job.next >= job.slots.len()
+            && job.page.is_none()
+            && job.cells.is_none()
+            && !job.aliases
     }
 
     /// The blocks `step` of the page at `frame` leave the index, the block
