@@ -1008,6 +1008,15 @@ pub fn flush_log() {
     flush_where(|_| true, true);
 }
 
+/// Store output for an intermediate status step, skipping the firmware
+/// file sink (`Log::Firmware`): UEFI's `SimpleFileSystem::flush()` on USB
+/// can stall for several seconds per call. Warnings, failures, panics and
+/// `leave_boot_services` still flush `Log::Firmware` synchronously via
+/// [`flush_log`].
+pub fn flush_step_log() {
+    flush_where(|sink| sink.kind != Log::Firmware, true);
+}
+
 /// Store the USB's log now, waiting for the store: what the device start
 /// does before each device's driver runs, so the line naming it is on the
 /// stick first.

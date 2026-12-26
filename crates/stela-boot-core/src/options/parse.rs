@@ -198,6 +198,7 @@ impl ParseState<'_> {
             NVME_APST_OFF => options.nvme_apst_off = true,
             "--monitor-trace" => options.monitor_trace = true,
             "--display-trace" => options.display_trace = true,
+            XHCI_TRACE => options.xhci_trace = true,
             "--native-shared-check" => flag(
                 &mut options.native_shared_check,
                 Error::DuplicateNativeShared,

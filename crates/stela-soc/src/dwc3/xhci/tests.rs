@@ -959,6 +959,125 @@ fn isochronous_tds_run_in_their_service_interval() {
     assert_eq!(b.event()[0], (RING + 32) as u32);
 }
 
+#[test]
+fn verbose_trace_gates_successful_ep0_and_commands_but_keeps_errors_and_resets() {
+    let mut b = enumerated();
+    let trace: alloc::vec::Vec<String> = core::iter::from_fn(|| b.x.take_trace()).collect();
+    assert!(
+        !trace.iter().any(|l| l.contains("SETUP ")),
+        "SETUP should be silent by default: {trace:?}"
+    );
+    assert!(
+        !trace.iter().any(|l| l.contains("completion 1, residual")),
+        "successful EP0 completions should be silent by default: {trace:?}"
+    );
+    assert!(
+        !trace
+            .iter()
+            .any(|l| l.contains("command type ") && l.contains("completion 1")),
+        "successful commands should be silent by default: {trace:?}"
+    );
+
+    // Trigger an EP0 STALL (GET_DESCRIPTOR device qualifier on a full-speed device).
+    trb(
+        &mut b.ram,
+        EP0_RING + 32,
+        setup_trb([0x80, 6, 0, 6, 0, 0, 10, 0], 3),
+    );
+    trb(
+        &mut b.ram,
+        EP0_RING + 48,
+        [
+            BUFFER as u32,
+            (BUFFER >> 32) as u32,
+            10,
+            DATA_TRB | TRB_IN | CYCLE,
+        ],
+    );
+    trb(
+        &mut b.ram,
+        EP0_RING + 64,
+        [0, 0, 0, STATUS_TRB | TRB_IOC | CYCLE],
+    );
+    wr(&mut b.x, DOORBELLS + 4, 1);
+    b.service();
+    let _ = b.event();
+    let next = (EP0_RING + 80) as u32 | 1;
+    let _ = b.command([
+        next,
+        (EP0_RING >> 32) as u32,
+        0,
+        SET_TR_DEQUEUE << 10 | 1 << 16 | 1 << 24 | CYCLE,
+    ]);
+    let trace: alloc::vec::Vec<String> = core::iter::from_fn(|| b.x.take_trace()).collect();
+    assert!(
+        trace.iter().any(|l| l.contains("completion 6, residual")),
+        "STALL must always be logged: {trace:?}"
+    );
+    assert!(
+        trace
+            .iter()
+            .any(|l| l.contains("command type ") && !l.contains("completion 1")),
+        "failed command must always be logged: {trace:?}"
+    );
+
+    // Enable verbose tracing and verify it survives controller reset.
+    b.x.set_verbose_trace(true);
+    b.x.reset("HCRST");
+    let trace: alloc::vec::Vec<String> = core::iter::from_fn(|| b.x.take_trace()).collect();
+    assert!(
+        trace.iter().any(|l| l.contains("HCRST: controller reset")),
+        "reset must always be logged: {trace:?}"
+    );
+    assert!(
+        b.x.verbose_trace,
+        "verbose_trace should survive controller reset"
+    );
+
+    let mut verbose = enumerated();
+    // Drain setup trace and re-run with verbose_trace enabled.
+    while verbose.x.take_trace().is_some() {}
+    verbose.x.set_verbose_trace(true);
+    let _ = verbose.command([0, 0, 0, NO_OP << 10 | CYCLE]);
+    trb(
+        &mut verbose.ram,
+        EP0_RING + 32,
+        setup_trb([0x80, 6, 0, 1, 0, 0, 18, 0], 3),
+    );
+    trb(
+        &mut verbose.ram,
+        EP0_RING + 48,
+        [
+            BUFFER as u32,
+            (BUFFER >> 32) as u32,
+            18,
+            DATA_TRB | TRB_IN | CYCLE,
+        ],
+    );
+    trb(
+        &mut verbose.ram,
+        EP0_RING + 64,
+        [0, 0, 0, STATUS_TRB | TRB_IOC | CYCLE],
+    );
+    wr(&mut verbose.x, DOORBELLS + 4, 1);
+    verbose.service();
+    let trace: alloc::vec::Vec<String> = core::iter::from_fn(|| verbose.x.take_trace()).collect();
+    assert!(
+        trace.iter().any(|l| l.contains("SETUP ")),
+        "SETUP must be logged with verbose_trace: {trace:?}"
+    );
+    assert!(
+        trace.iter().any(|l| l.contains("completion 1, residual")),
+        "successful EP0 completion must be logged with verbose_trace: {trace:?}"
+    );
+    assert!(
+        trace
+            .iter()
+            .any(|l| l.contains("command type ") && l.contains("completion 1")),
+        "successful command must be logged with verbose_trace: {trace:?}"
+    );
+}
+
 pub(crate) mod host {
     use alloc::{boxed::Box, rc::Rc, string::String, vec::Vec};
     use core::cell::RefCell;

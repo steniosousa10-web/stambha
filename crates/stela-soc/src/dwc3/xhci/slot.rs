@@ -1091,7 +1091,7 @@ impl Xhci {
     ) -> Result<()> {
         let asked = trb.control & IOC != 0 || (code == SHORT_PACKET && trb.control & ISP != 0);
         let failed = !matches!(code, SUCCESS | SHORT_PACKET);
-        if dci == 1 || failed {
+        if failed || (self.verbose_trace && dci == 1) {
             self.note(format!(
                 "slot {id} dci {dci} TRB {:#x}: completion {code}, residual {residual}{}",
                 trb.address,
@@ -1208,8 +1208,10 @@ impl Xhci {
                         continue;
                     }
                     let mut setup = trb.parameter.to_le_bytes();
-                    let route = self.enabled_slot(id).route();
-                    self.note(format!("slot {id} route {route:#x} SETUP {setup:02x?}"));
+                    if self.verbose_trace {
+                        let route = self.enabled_slot(id).route();
+                        self.note(format!("slot {id} route {route:#x} SETUP {setup:02x?}"));
+                    }
                     match function.packet(endpoint_address, Token::Setup, &mut setup)? {
                         Reply::Ack(8) => {
                             self.td(id, dci).index += 1;

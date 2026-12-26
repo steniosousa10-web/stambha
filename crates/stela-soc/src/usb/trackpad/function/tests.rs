@@ -363,6 +363,15 @@ fn the_other_interfaces_answer_their_declared_reports() {
         transfer(&mut t, setup(0xa1, GET_REPORT, 0x0300, 0, 8), &[]).unwrap(),
         [0]
     );
+    let feature_34 = transfer(&mut t, setup(0xa1, GET_REPORT, 0x0334, 0, 0x4d), &[]).unwrap();
+    assert_eq!(feature_34.len(), 77);
+    assert_eq!(feature_34[0], 0x34);
+    assert!(feature_34[1..].iter().all(|b| *b == 0));
+    assert!(
+        !t.take_trace()
+            .iter()
+            .any(|e| matches!(e, TrackpadEvent::Unknown { .. }))
+    );
     let actuator = transfer(&mut t, setup(0xa1, GET_REPORT, 0x013f, 2, 64), &[]).unwrap();
     assert_eq!(actuator.len(), 16);
     assert_eq!(actuator[0], 0x3f);

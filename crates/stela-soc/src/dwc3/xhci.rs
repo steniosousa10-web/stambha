@@ -55,8 +55,10 @@
 //!
 //! The host trace (`take_trace`) records, for the boot log, what explains
 //! a stalled transfer: USBCMD changes, event ring loads, IE changes, port
-//! status, commands, every default control pipe SETUP and completion,
-//! transfer errors, ignored doorbells and events held or lost.
+//! status, command errors (and successful commands with `verbose_trace`),
+//! transfer errors, ignored doorbells, events held or lost, and (when
+//! `verbose_trace` is enabled via `--xhci-trace`) every default control pipe
+//! SETUP and completion.
 mod slot;
 
 use super::super::typec::Usb2Speed;
@@ -254,6 +256,7 @@ pub struct Xhci {
     started: Option<u64>,
     /// The microframe count of the next wrap event, while EWE is set.
     next_wrap: u64,
+    verbose_trace: bool,
     trace: Trace,
 }
 
@@ -350,6 +353,7 @@ impl Xhci {
             mfindex: 0,
             started: None,
             next_wrap: 0,
+            verbose_trace: false,
             trace: Trace::default(),
         }
     }
@@ -357,10 +361,17 @@ impl Xhci {
     /// The state after a reset of the controller, `why`; the trace is kept.
     pub(super) fn reset(&mut self, why: &str) {
         let trace = core::mem::take(&mut self.trace);
+        let verbose_trace = self.verbose_trace;
         *self = Self::new();
         self.trace = trace;
         self.trace.last = [None, None];
+        self.verbose_trace = verbose_trace;
         self.note(format!("{why}: controller reset"));
+    }
+
+    /// Enables verbose EP0 SETUP/completion and successful command tracing.
+    pub fn set_verbose_trace(&mut self, enabled: bool) {
+        self.verbose_trace = enabled;
     }
 
     /// Adds `line` to the trace; a line repeating one of the last two is
@@ -1261,9 +1272,11 @@ impl Xhci {
                 // capabilities this controller does not advertise.
                 _ => (TRB_ERROR, 0),
             };
-            self.note(format!(
-                "command type {kind} slot {slot} endpoint {endpoint} parameter {parameter:#x}: completion {code}"
-            ));
+            if self.verbose_trace || code != SUCCESS {
+                self.note(format!(
+                    "command type {kind} slot {slot} endpoint {endpoint} parameter {parameter:#x}: completion {code}"
+                ));
+            }
             self.post(0, Self::completion(trb, code, slot));
         }
         self.command_doorbell = true;

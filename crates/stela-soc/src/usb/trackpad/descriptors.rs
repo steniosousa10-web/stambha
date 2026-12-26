@@ -89,8 +89,9 @@ pub fn report_descriptor(interface: usize) -> Option<&'static [u8]> {
 
 /// The reports interfaces 0 and 2 declare, as (interface, type, ID, bytes
 /// after the ID): GET_REPORT answers them with zeros.
-pub const DECLARED: [(u16, u8, u8, usize); 3] = [
+pub const DECLARED: [(u16, u8, u8, usize); 4] = [
     (0, FEATURE_REPORT, 0, 1),
+    (0, FEATURE_REPORT, 0x34, 76),
     (2, INPUT_REPORT, 0x3f, 15),
     (2, OUTPUT_REPORT, 0x53, 63),
 ];

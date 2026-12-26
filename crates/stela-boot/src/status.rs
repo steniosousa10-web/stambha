@@ -378,7 +378,7 @@ pub fn begin(title: &str) {
         });
         state.draw_running();
     });
-    output::flush_log();
+    output::flush_step_log();
 }
 
 /// The running step's detail; empty without one.
@@ -507,7 +507,7 @@ pub fn countdown(action: &str, seconds: u64) {
 /// End the running step with `result`, which may be empty.
 pub fn done(result: &str) {
     with(|state| state.finish(Mark::Ok, result));
-    output::flush_log();
+    output::flush_step_log();
 }
 
 /// End the running step as having gone wrong in a way that lets the boot

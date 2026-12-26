@@ -678,6 +678,11 @@ impl Dwc3 {
         self.host.take_trace()
     }
 
+    /// Enables verbose host-mode xHCI EP0/command tracing (`--xhci-trace`).
+    pub fn set_host_verbose_trace(&mut self, enabled: bool) {
+        self.host.set_verbose_trace(enabled);
+    }
+
     /// The host personality's registers and event rings, while it runs or
     /// holds events.
     pub fn host_summary(&self) -> Option<String> {

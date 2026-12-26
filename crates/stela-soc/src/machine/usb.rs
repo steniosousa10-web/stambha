@@ -636,6 +636,15 @@ impl AppleDevices {
                 .map(|line| (master.number, line))
         })
     }
+
+    /// Enables verbose xHCI EP0/command tracing on every USB controller (`--xhci-trace`).
+    pub fn set_usb_host_verbose_trace(&mut self, enabled: bool) {
+        for master in &self.usb_masters {
+            if let Some(controller) = self.bus.device_mut::<Dwc3>(master.device) {
+                controller.set_host_verbose_trace(enabled);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

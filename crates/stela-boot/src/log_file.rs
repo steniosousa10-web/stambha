@@ -439,6 +439,9 @@ impl BlockDevice for FileDevice {
             .map_err(|error| failed(error.status()))
     }
 
+    /// Flush through the firmware file system. Intermediate UEFI steps bypass
+    /// `Log::Firmware` via `output::flush_step_log()` so USB flushes only run
+    /// on open, warnings, failures, panics, and before `ExitBootServices`.
     fn flush_cache(&mut self) -> Result<(), BlockError> {
         self.file.flush().map_err(|error| failed(error.status()))
     }

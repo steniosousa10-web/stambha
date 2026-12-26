@@ -149,6 +149,9 @@ pub const WIFI_COUNTRY: &str = "--wifi-country";
 pub const WIFI_PREFER: &str = "--wifi-prefer";
 pub const USB4_APPROVE: &str = "--usb4-approve";
 pub const BLUETOOTH_TRACE: &str = "--bluetooth-trace";
+/// Log every xHCI default control pipe (EP0) SETUP/completion and successful
+/// command (`--xhci-trace`). Errors, STALLs and resets are always logged.
+pub const XHCI_TRACE: &str = "--xhci-trace";
 pub const BLUETOOTH_LEND: &str = "--bluetooth-lend";
 /// Presents the guest Apple's PCIe root complex with the BCM4387 Wi-Fi
 /// function on port 0, so macOS's own Wi-Fi drivers bind, whatever the
@@ -1163,6 +1166,8 @@ pub struct System {
     pub monitor_trace: bool,
     /// Log every display swap's DCP calls, present and callback (`--display-trace`).
     pub display_trace: bool,
+    /// Log every xHCI EP0 SETUP/completion and successful command (`--xhci-trace`).
+    pub xhci_trace: bool,
     /// Log every device access in these physical ranges (`--watch BASE,BYTES`).
     pub watches: Vec<(u64, u64)>,
     /// Guest virtual ranges the stop's report shows (`--dump BASE,BYTES`).
@@ -1294,6 +1299,7 @@ impl Default for System {
             traces: Vec::new(),
             monitor_trace: false,
             display_trace: false,
+            xhci_trace: false,
             watches: Vec::new(),
             dumps: Vec::new(),
         }
@@ -2025,6 +2031,7 @@ impl fmt::Display for System {
         line.flag(INTEL_WIFI_7000, self.intel_wifi_7000)?;
         line.flag("--monitor-trace", self.monitor_trace)?;
         line.flag("--display-trace", self.display_trace)?;
+        line.flag(XHCI_TRACE, self.xhci_trace)?;
         line.value("--network-check", self.network_check.as_deref())?;
         line.value("--audio-check", self.audio_check.map(AudioCheck::name))?;
         line.flag("--audio-own-hpet", self.audio_own_hpet)?;

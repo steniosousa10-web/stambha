@@ -1475,6 +1475,14 @@ fn run_machine<H: Host>(
             "DISPLAY TRACE enabled: per-swap DCP reports\n"
         ));
     }
+    machine
+        .devices
+        .with(|devices| devices.set_usb_host_verbose_trace(options.xhci_trace));
+    if options.xhci_trace {
+        output::arguments(format_args!(
+            "XHCI TRACE enabled: verbose EP0 control transfers and commands\n"
+        ));
+    }
     if options.host_cursor() {
         let shared = &stela_soc::dcp::host_cursor::HOST_CURSOR;
         shared.enable();

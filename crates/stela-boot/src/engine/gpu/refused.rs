@@ -30,6 +30,11 @@ const ERESTARTSYS: i64 = -512;
 /// Linux's `ETIME`: a bounded wait that ran out, as the completion
 /// waiter's idle waits all do; never a refusal.
 const ETIME: i64 = -62;
+/// Linux's `EBUSY`: a `DRM_IOCTL_MODE_PAGE_FLIP` while a flip is already
+/// pending is routine pacing (`kms.rs::flush`), not a refusal.
+const EBUSY: i64 = -16;
+/// `DRM_IOCTL_MODE_PAGE_FLIP`: `DRM_IOWR(0xb0, struct drm_mode_crtc_page_flip)`.
+const PAGE_FLIP: u32 = 0xc018_64b0;
 
 /// An ioctl argument's first bytes as the caller passed them: the kernel
 /// writes its answer over the same structure. Only amdgpu's are decoded.
@@ -89,6 +94,9 @@ pub(super) fn control(fd: c_int, request: u32, input: Option<&Input>, result: i6
         return;
     }
     if result == ETIME && request & 0xff == 0xca && (request >> 8) & 0xff == DRM {
+        return;
+    }
+    if result == EBUSY && request == PAGE_FLIP {
         return;
     }
     // A driver's normal answer to a probe of what the GPU has.
