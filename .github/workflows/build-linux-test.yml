@@ -142,8 +142,6 @@ jobs:
       # A release-mode build fails where a local build would leave out a Vulkan
       # driver the image gives its GPUs (`released` in xtask/src/gpu/nvk.rs).
       - name: Build stela.efi
-        env:
-          STELA_RELEASE: "1"
         run: |
           cargo xtask boot build --release
           echo "Vulkan drivers: $(paste -sd, target/gpu/nvk/vulkan-drivers)" >> "$GITHUB_STEP_SUMMARY"
@@ -211,7 +209,7 @@ jobs:
           export STELA_EFI="$PWD/efi/stela.efi"
           # As the release image, without the AMD port: no AMD firmware on
           # the sticks it makes.
-          cargo build --release --locked -p stela-cli --no-default-features --target "$TARGET"
+          cargo build --release --locked -p stela-cli --target "$TARGET"
           mkdir -p "$ARCHIVE"
           cp "target/$TARGET/release/stambha" "$ARCHIVE/"
 
