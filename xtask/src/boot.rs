@@ -541,8 +541,16 @@ enum Gpu {
 /// Intel's ANV where `gpu nvk` built them (`stela_vulkan_amd`,
 /// `stela_vulkan_intel`), and otherwise their GPUs show frames another GPU
 /// draws. A release leaves the AMD and Intel ports and their firmware out.
+pub(crate) fn linked_features_with(release: bool, no_amd: bool) -> &'static str {
+    match (release, no_amd) {
+        (true, _) => "nvk",
+        (false, true) => "nvk,intel",
+        (false, false) => "nvk,amdgpu,intel",
+    }
+}
+
 pub(crate) fn linked_features(release: bool) -> &'static str {
-    if release { "nvk" } else { "nvk,amdgpu,intel" }
+    linked_features_with(release, false)
 }
 
 fn build_for_boot(release: bool, diagnostics: bool, gpu: Gpu) -> Result<PathBuf> {
@@ -600,7 +608,10 @@ fn build_with_diagnostics(release: bool, diagnostics: bool, gpu: Gpu) -> Result<
     match gpu {
         Gpu::None => {}
         Gpu::Linked => {
-            command.args(["--features", linked_features(crate::tools::release_build())]);
+            command.args([
+                "--features",
+                linked_features_with(crate::tools::release_build(), crate::tools::no_amd_build()),
+            ]);
         }
     }
     // A test build that holds the Metal device to that much device memory.

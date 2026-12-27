@@ -35,6 +35,16 @@ pub fn release_build() -> bool {
     env::var_os(RELEASE_VARIABLE).is_some_and(|value| !value.is_empty())
 }
 
+/// The environment variable that leaves AMD's kernel and Vulkan drivers
+/// (`amdgpu` and `RADV`) out of a non-release test build.
+pub const NO_AMD_VARIABLE: &str = "STELA_NO_AMD";
+
+/// Whether this build leaves out AMD's GPU drivers: [`NO_AMD_VARIABLE`]
+/// is set and not empty.
+pub fn no_amd_build() -> bool {
+    env::var_os(NO_AMD_VARIABLE).is_some_and(|value| !value.is_empty())
+}
+
 /// The environment variable that names the Apple silicon Mac reference tools
 /// reach over ssh.
 pub const MAC_VARIABLE: &str = "STELA_MAC";

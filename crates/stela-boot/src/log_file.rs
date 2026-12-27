@@ -161,7 +161,7 @@ pub fn device_skips() -> Skips {
 /// last boot costs its read once, not a parse a chunk.
 fn read_device_skips(device: &mut dyn BlockDevice) {
     let markers = &device_starts::BOOTS;
-    let read = boot_log::read_newest_marked(device, 64 * 1024, markers, device_starts::settled);
+    let read = boot_log::read_newest_marked(device, 512 * 1024, markers, device_starts::settled);
     let Ok(newest) = read else {
         output::arguments(format_args!(
             "BOOT LOG FILE unreadable for its device-start record: no device is skipped\n"
@@ -349,7 +349,11 @@ fn firmware_file() -> Result<(FileDevice, Option<Guid>)> {
         },
     };
     Ok((
-        FileDevice { identity, file },
+        FileDevice {
+            identity,
+            file,
+            last_write_lba: u64::MAX,
+        },
         translations::partition(device).map(Guid),
     ))
 }
@@ -384,6 +388,7 @@ fn engine_file(partition: Box<dyn BlockDevice>) -> Result<()> {
 struct FileDevice {
     identity: Identity,
     file: RegularFile,
+    last_write_lba: u64,
 }
 
 impl FileDevice {
@@ -434,15 +439,21 @@ impl BlockDevice for FileDevice {
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
         self.seek(lba, data.len())?;
+        self.last_write_lba = lba;
         self.file
             .write(data)
             .map_err(|error| failed(error.status()))
     }
 
-    /// Flush through the firmware file system. Intermediate UEFI steps bypass
-    /// `Log::Firmware` via `output::flush_step_log()` so USB flushes only run
-    /// on open, warnings, failures, panics, and before `ExitBootServices`.
+    /// Flush through the firmware file system once the boot log header
+    /// (`lba == 0`) is written. Intermediate ring/record flushes are coalesced
+    /// so each `Writer::flush()` issues one UEFI USB flush instead of two or
+    /// three, while warnings are buffered until fail, panic, or
+    /// `leave_boot_services()`.
     fn flush_cache(&mut self) -> Result<(), BlockError> {
+        if self.last_write_lba != 0 {
+            return Ok(());
+        }
         self.file.flush().map_err(|error| failed(error.status()))
     }
 }

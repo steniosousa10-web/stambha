@@ -5,6 +5,11 @@ name: build-linux-test
 
 on:
   workflow_dispatch:
+    inputs:
+      build_cli:
+        description: "Build Linux stambha CLI package too (leave unchecked for fast stela.efi-only build)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -126,7 +131,7 @@ jobs:
         id: nvk
         with:
           path: target/gpu
-          key: nvk-${{ steps.keys.outputs.nvk }}-${{ hashFiles('xtask/src/gpu/**', 'crates/stela-driver-gpu/**', 'third_party/patches/**', 'third_party/*.sparse', '.github/spirv.sh') }}
+          key: nvk-no-amd-${{ steps.keys.outputs.nvk }}-${{ hashFiles('xtask/src/gpu/**', 'crates/stela-driver-gpu/**', 'third_party/patches/**', 'third_party/*.sparse', '.github/spirv.sh') }}
 
       - name: Fetch upstream sources
         run: cargo xtask gpu fetch
@@ -142,6 +147,8 @@ jobs:
       # A release-mode build fails where a local build would leave out a Vulkan
       # driver the image gives its GPUs (`released` in xtask/src/gpu/nvk.rs).
       - name: Build stela.efi
+        env:
+          STELA_NO_AMD: "1"
         run: |
           cargo xtask boot build --release
           echo "Vulkan drivers: $(paste -sd, target/gpu/nvk/vulkan-drivers)" >> "$GITHUB_STEP_SUMMARY"
@@ -161,6 +168,7 @@ jobs:
 
   cli:
     needs: [version, efi]
+    if: ${{ inputs.build_cli }}
     # glibc 2.35: Ubuntu 22.04, Debian 12, Fedora 36 and newer.
     runs-on: ubuntu-22.04
     timeout-minutes: 90

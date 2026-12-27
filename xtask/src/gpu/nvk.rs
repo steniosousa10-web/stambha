@@ -448,8 +448,18 @@ pub(super) struct Choice {
 impl Choice {
     /// [`DRIVERS`], given what [`super::clc::tools`] found and whether this
     /// is a release build.
+    #[cfg(test)]
     fn new(tools: std::result::Result<super::clc::Tools, String>, release: bool) -> Result<Self> {
-        Self::of(&DRIVERS, tools, release)
+        Self::new_for(tools, release, false)
+    }
+
+    fn new_for(
+        tools: std::result::Result<super::clc::Tools, String>,
+        release: bool,
+        no_amd: bool,
+    ) -> Result<Self> {
+        let drivers: &[&'static Driver] = if no_amd { &[&NVK, &ANV] } else { &DRIVERS };
+        Self::of(drivers, tools, release)
     }
 
     /// Every driver of `drivers`, or without the host tools those that need
@@ -1334,9 +1344,10 @@ pub fn build(jobs: u16) -> Result<()> {
     let _ = fs::remove_file(&linked);
     super::llvm::build(&toolchain, jobs, false)?;
     let sysroot = Sysroot::build(&toolchain, &directory, jobs)?;
-    let choice = Choice::new(
+    let choice = Choice::new_for(
         super::clc::tools(&host, jobs)?,
         crate::tools::release_build(),
+        crate::tools::no_amd_build(),
     )?;
     setup(&toolchain, &sysroot, &directory, &build, &path, &choice)?;
     generate(&sysroot, &build, &path, &toolchain.libclang)?;

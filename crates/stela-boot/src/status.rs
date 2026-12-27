@@ -514,7 +514,7 @@ pub fn done(result: &str) {
 /// go on.
 pub fn warn(result: &str) {
     with(|state| state.finish(Mark::Warn, result));
-    output::flush_log();
+    output::flush_step_log();
 }
 
 /// End the running step as failed, or show `result` as a failure.
