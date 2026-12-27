@@ -3044,9 +3044,11 @@ fn report_power_limits(
     acpi: Option<&'static super::aml::HostAcpi>,
     mmio: Option<&'static crate::native_mmio::Source>,
     root: u64,
+    intel_pl1_watts: Option<u32>,
 ) {
     use stela_boot_core::host_power_limits::{
-        IntelPackage, MMIO_POWER_LIMIT, amd_line, intel_line, mchbar,
+        IntelPackage, MMIO_POWER_LIMIT, Units, amd_line, format_watts, intel_line, mchbar,
+        raise_mmio_pl1,
     };
     let identity = core::arch::x86_64::__cpuid(0);
     let intel =
@@ -3057,7 +3059,9 @@ fn report_power_limits(
         }
         return;
     }
+    let units = host::pmu::read(0x606);
     let limit = host::pmu::read(0x610);
+    let info = host::pmu::read(0x614);
     // The memory-mapped copy, where the host bridge decodes MCHBAR and the
     // package has the register copy at all.
     let mmio_limit = (|| {
@@ -3086,7 +3090,38 @@ fn report_power_limits(
         // SAFETY: the host bridge's register, outside RAM, mapped uncached
         // by the call above; reads have no effect.
         let (low, high) = unsafe { (pointer.read_volatile(), pointer.add(1).read_volatile()) };
-        Some(u64::from(high) << 32 | u64::from(low))
+        let current = u64::from(high) << 32 | u64::from(low);
+        if let (Some(watts), Some(units_raw)) = (intel_pl1_watts, units) {
+            match raise_mmio_pl1(units_raw, current, limit, info, watts) {
+                Ok(update) => {
+                    // SAFETY: opt-in `--intel-pl1-watts` writes the unlocked
+                    // MCHBAR + 0x59A0 MMIO register mapped uncached above,
+                    // clamped to TDP/MSR PL1 with lock bit 63 kept clear.
+                    let (read_low, read_high) = unsafe {
+                        pointer.write_volatile(update.value as u32);
+                        pointer.add(1).write_volatile((update.value >> 32) as u32);
+                        (pointer.read_volatile(), pointer.add(1).read_volatile())
+                    };
+                    let readback = u64::from(read_high) << 32 | u64::from(read_low);
+                    let readback_mw = Units::decode(units_raw).limit(readback).milliwatts;
+                    output::arguments(format_args!(
+                        "HOST POWER LIMITS mmio_pl1 requested={watts}W applied={} (was {}, \
+                         readback={}, cap={})\n",
+                        format_watts(update.applied_mw),
+                        format_watts(update.previous_mw),
+                        format_watts(readback_mw),
+                        format_watts(update.cap_mw),
+                    ));
+                    return Some(readback);
+                }
+                Err(why) => {
+                    output::arguments(format_args!(
+                        "HOST POWER LIMITS mmio_pl1 requested={watts}W skipped: {why}\n"
+                    ));
+                }
+            }
+        }
+        Some(current)
     })();
     let package_status = stela_boot_core::host_clock::PACKAGE_THERM_STATUS
         .implemented()
@@ -3094,10 +3129,10 @@ fn report_power_limits(
         // effect.
         .then(|| unsafe { stela_boot_core::host_clock::PACKAGE_THERM_STATUS.read() });
     let package = IntelPackage {
-        units: host::pmu::read(0x606),
+        units,
         limit,
         mmio_limit,
-        info: host::pmu::read(0x614),
+        info,
         temperature_target: host::pmu::read(0x1a2),
         package_status,
     };
@@ -3318,7 +3353,7 @@ fn start_platform(
     {
         acpi.set_asus_thermal_policy(options.asus_mode(), true);
     }
-    report_power_limits(host_acpi, native_mmio, handoff.root);
+    report_power_limits(host_acpi, native_mmio, handoff.root, options.intel_pl1_watts);
     // Retire the configuration census and park the contained function owners
     // before either SCI publication or remapper takeover.
     takeover_part("PCI functions", &PCI_FUNCTIONS);

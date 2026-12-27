@@ -733,14 +733,27 @@ fn translation_store(
     pending: u64,
     background: bool,
     store_esp: bool,
+    pack_budget_mib: Option<u64>,
 ) -> (BundleFiles, Option<stela_drivers::Handoff>) {
     use crate::engine::translations::PackRead;
     crate::status::begin("Opening the translation cache");
     // Without a memory map the pack gets nothing; the parts' sizing
     // reports the map's absence.
     let free = free_ram().map_or(0, |free| free.saturating_sub(pending));
-    let budget =
-        stela_boot_core::host_memory::pack_budget(free, cores, cores, crate::storage::gpu_plan());
+    let budget = stela_boot_core::host_memory::pack_budget_with_override(
+        free,
+        cores,
+        cores,
+        crate::storage::gpu_plan(),
+        pack_budget_mib,
+    );
+    if let Some(mib) = pack_budget_mib {
+        output::arguments(format_args!(
+            "TRANSLATIONS --pack-budget-mib {mib}: granted {} MiB (free={} MiB)\n",
+            budget >> 20,
+            free >> 20,
+        ));
+    }
     let Some(store) = crate::engine::translations::read(budget, background, store_esp) else {
         crate::status::done("none on this USB");
         return (files, storage);
@@ -913,6 +926,7 @@ fn load(
             image_bytes,
             system.pack_preload(),
             system.store_esp,
+            system.pack_budget_mib,
         )
     };
     crate::status::begin("Setting up Stambha's memory");

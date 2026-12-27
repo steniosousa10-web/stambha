@@ -87,6 +87,26 @@ impl ParseState<'_> {
                     return Err(Error::DuplicateIntelGpuDriver);
                 }
             }
+            INTEL_PL1_WATTS => {
+                if options.intel_pl1_watts.is_some() {
+                    return Err(Error::DuplicateIntelPl1Watts);
+                }
+                let watts = value()
+                    .and_then(|word| word.parse::<u32>().ok())
+                    .filter(|watts| (5..=65).contains(watts))
+                    .ok_or(Error::IntelPl1Watts)?;
+                options.intel_pl1_watts = Some(watts);
+            }
+            PACK_BUDGET_MIB => {
+                if options.pack_budget_mib.is_some() {
+                    return Err(Error::DuplicatePackBudgetMib);
+                }
+                let mib = value()
+                    .and_then(|word| word.parse::<u64>().ok())
+                    .filter(|mib| (64..=1024).contains(mib) && mib.is_multiple_of(2))
+                    .ok_or(Error::PackBudgetMib)?;
+                options.pack_budget_mib = Some(mib);
+            }
             REFILL_CAP => {
                 let pages = value()
                     .and_then(|word| word.parse::<usize>().ok())

@@ -108,6 +108,10 @@ pub enum Error {
     DuplicateI915Guc,
     IntelGpuDriver,
     DuplicateIntelGpuDriver,
+    IntelPl1Watts,
+    DuplicateIntelPl1Watts,
+    PackBudgetMib,
+    DuplicatePackBudgetMib,
     DuplicateAudioHpet,
     DuplicateNativePciIoapic,
     MissingAudioMode,
@@ -289,6 +293,12 @@ impl Error {
             Self::DuplicateI915Guc => "duplicate --i915-guc",
             Self::IntelGpuDriver => "--intel-gpu-driver takes auto, i915 or xe",
             Self::DuplicateIntelGpuDriver => "duplicate --intel-gpu-driver",
+            Self::IntelPl1Watts => "--intel-pl1-watts needs watts from 5 to 65",
+            Self::DuplicateIntelPl1Watts => "--intel-pl1-watts must occur once",
+            Self::PackBudgetMib => {
+                "--pack-budget-mib needs MiB in steps of 2, from 64 to 1024, such as 128"
+            }
+            Self::DuplicatePackBudgetMib => "--pack-budget-mib must occur once",
             Self::DuplicateAudioHpet => "duplicate audio HPET handoff",
             Self::DuplicateNativePciIoapic => "duplicate native PCI IOAPIC handoff",
             Self::MissingAudioMode => "missing audio check mode",

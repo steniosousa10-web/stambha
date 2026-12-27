@@ -1599,6 +1599,37 @@ pub fn pack_budget(free: u64, cores: usize, runners: usize, gpu: impl Into<GpuPl
     0
 }
 
+/// [`pack_budget`] with an optional explicit MiB override (`--pack-budget-mib`):
+/// when `Some(mib)`, lets low-memory integrated-GPU hosts allocate an on-demand
+/// translation pack out of idle GPU headroom (capped at 1/4 of `free`) while
+/// preserving [`GUEST_LEAST`] and [`GPU_STARVED`].
+pub fn pack_budget_with_override(
+    free: u64,
+    cores: usize,
+    runners: usize,
+    gpu: impl Into<GpuPlan>,
+    requested_mib: Option<u64>,
+) -> u64 {
+    let Some(mib) = requested_mib else {
+        return pack_budget(free, cores, runners, gpu);
+    };
+    let gpu = gpu.into();
+    let cap = free / 4 / ALIGNMENT * ALIGNMENT;
+    let mut budget = (mib.saturating_mul(MIB) / ALIGNMENT * ALIGNMENT).min(cap);
+    while budget >= PACK_FLOOR {
+        let rest = free.saturating_sub(budget + PACK_MARGIN);
+        let fits = sizes(rest, cores, runners, gpu).is_ok_and(|planned| {
+            planned.guest >= GUEST_LEAST
+                && (gpu.memory != GpuMemory::Shared || gpu_room(&planned, gpu) >= GPU_STARVED)
+        });
+        if fits {
+            return budget;
+        }
+        budget -= ALIGNMENT;
+    }
+    0
+}
+
 fn estimate_guest(free: u64, cores: usize, runners: usize) -> Result<u64> {
     estimate(free, cores, runners).map(|sizes| sizes.guest)
 }

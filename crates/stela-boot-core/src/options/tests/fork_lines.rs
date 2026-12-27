@@ -99,7 +99,7 @@ fn on(option: &str) -> bool {
     value(option) == "on"
 }
 
-fn forks() -> [Fork; 32] {
+fn forks() -> [Fork; 34] {
     [
         Fork {
             valid: &["--acpi-hardware"],
@@ -323,6 +323,29 @@ fn forks() -> [Fork; 32] {
             duplicate: Some(Error::DuplicateIntelGpuDriver),
         },
         Fork {
+            valid: &["--intel-pl1-watts 18"],
+            set: |o, t| o.intel_pl1_watts = t["--intel-pl1-watts ".len()..].parse().ok(),
+            bad: &[
+                ("--intel-pl1-watts", Error::IntelPl1Watts),
+                ("--intel-pl1-watts 4", Error::IntelPl1Watts),
+                ("--intel-pl1-watts 66", Error::IntelPl1Watts),
+                ("--intel-pl1-watts x", Error::IntelPl1Watts),
+            ],
+            duplicate: Some(Error::DuplicateIntelPl1Watts),
+        },
+        Fork {
+            valid: &["--pack-budget-mib 128"],
+            set: |o, t| o.pack_budget_mib = t["--pack-budget-mib ".len()..].parse().ok(),
+            bad: &[
+                ("--pack-budget-mib", Error::PackBudgetMib),
+                ("--pack-budget-mib 62", Error::PackBudgetMib),
+                ("--pack-budget-mib 129", Error::PackBudgetMib),
+                ("--pack-budget-mib 1026", Error::PackBudgetMib),
+                ("--pack-budget-mib x", Error::PackBudgetMib),
+            ],
+            duplicate: Some(Error::DuplicatePackBudgetMib),
+        },
+        Fork {
             valid: &["--audio"],
             set: |o, _| o.audio = true,
             bad: &[],
@@ -423,6 +446,8 @@ fn setup_lines_and_the_stick_s_choices_mean_what_they_meant() {
             options.intel_gpu_driver(),
             crate::intel_driver::Choice::Auto
         );
+        assert_eq!(options.intel_pl1_watts, None);
+        assert_eq!(options.pack_budget_mib, None);
         // No line setup or the stick writes gives the guest a speaker;
         // the boot's defaults do (apply_feature_defaults).
         assert!(!options.audio && !options.no_audio && !options.no_bluetooth_lend);

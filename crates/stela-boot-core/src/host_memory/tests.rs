@@ -2281,3 +2281,28 @@ fn an_integrated_gpus_arenas_stay_arenas_up_to_its_share() {
     let own = sizes(free(16), 8, 8, GpuMemory::Own).unwrap();
     assert_eq!(arena_keep(free(16), &own, GpuMemory::Own), 0);
 }
+
+#[test]
+fn pack_budget_with_override_trades_gpu_headroom_while_keeping_floors() {
+    let free_8g = 7142 * MIB;
+    assert_eq!(
+        pack_budget_with_override(free_8g, 4, 4, GpuMemory::Shared, None),
+        pack_budget(free_8g, 4, 4, GpuMemory::Shared)
+    );
+    assert_eq!(
+        pack_budget_with_override(free_8g, 4, 4, GpuMemory::Shared, None),
+        0
+    );
+    let granted = pack_budget_with_override(free_8g, 4, 4, GpuMemory::Shared, Some(128));
+    assert_eq!(granted, 128 * MIB);
+    let planned = sizes(free_8g - granted - PACK_MARGIN, 4, 4, GpuMemory::Shared).unwrap();
+    assert!(planned.guest >= GUEST_LEAST);
+    assert!(gpu_room(&planned, GpuMemory::Shared) >= GPU_STARVED);
+    let capped = pack_budget_with_override(free_8g, 4, 4, GpuMemory::Shared, Some(4096));
+    assert!(capped <= free_8g / 4);
+    if capped > 0 {
+        let planned = sizes(free_8g - capped - PACK_MARGIN, 4, 4, GpuMemory::Shared).unwrap();
+        assert!(planned.guest >= GUEST_LEAST);
+        assert!(gpu_room(&planned, GpuMemory::Shared) >= GPU_STARVED);
+    }
+}

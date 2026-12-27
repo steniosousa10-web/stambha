@@ -82,6 +82,60 @@ fn watts(milliwatts: u64) -> String {
     format!("{}.{}W", milliwatts / 1000, milliwatts % 1000 / 100)
 }
 
+/// Formats `milliwatts` as `XX.XW` for boot log lines.
+pub fn format_watts(milliwatts: u64) -> String {
+    watts(milliwatts)
+}
+
+/// Result of raising Intel's memory-mapped PL1 (`MCHBAR + 0x59A0`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MmioPl1Update {
+    /// New 64-bit value to write to `MCHBAR + 0x59A0`.
+    pub value: u64,
+    /// Previous PL1 power limit in milliwatts.
+    pub previous_mw: u64,
+    /// Applied PL1 power limit in milliwatts (after clamping and unit rounding).
+    pub applied_mw: u64,
+    /// Safety cap in milliwatts derived from TDP, enabled MSR PL1, and 65 W.
+    pub cap_mw: u64,
+}
+
+/// Computes an updated `MCHBAR + 0x59A0` value with PL1 set to
+/// `requested_watts`, clamped to the package TDP, enabled MSR PL1, and 65 W.
+/// Preserves PL2, time window, clamp bit, and keeps lock bit 63 cleared.
+pub fn raise_mmio_pl1(
+    units_raw: u64,
+    current_mmio: u64,
+    msr_limit: Option<u64>,
+    info: Option<u64>,
+    requested_watts: u32,
+) -> Result<MmioPl1Update, &'static str> {
+    if plausible(Some(current_mmio)).is_none() {
+        return Err("MMIO limit register is not readable");
+    }
+    if current_mmio >> 63 != 0 {
+        return Err("MMIO limit register is locked");
+    }
+    let units = Units::decode(units_raw);
+    let tdp_mw = info
+        .map(|raw| units.milliwatts(raw))
+        .filter(|&mw| mw > 0);
+    let msr_mw = msr_limit
+        .map(|raw| units.limit(raw))
+        .filter(|limit| limit.enabled && limit.milliwatts > 0)
+        .map(|limit| limit.milliwatts);
+    let cap_mw = tdp_mw.into_iter().chain(msr_mw).chain([65_000]).min().unwrap_or(65_000);
+    let target_mw = (u64::from(requested_watts) * 1000).min(cap_mw);
+    let raw = ((target_mw << units.power_shift) / 1000).clamp(1, 0x7fff);
+    let value = (current_mmio & !0x7fff) | raw | (1 << 15);
+    Ok(MmioPl1Update {
+        value,
+        previous_mw: units.limit(current_mmio).milliwatts,
+        applied_mw: units.milliwatts(raw),
+        cap_mw,
+    })
+}
+
 fn window(microseconds: u64) -> String {
     if microseconds >= 1_000_000 {
         format!(
@@ -335,5 +389,46 @@ mod tests {
         assert_eq!(mchbar(0x1, 0), None);
         // Bits above 38 and below 15 are not the base.
         assert_eq!(mchbar(0xfedc_7fff, 0xffff_ff80), Some(0x00_fedc_0000));
+    }
+
+    #[test]
+    fn raise_mmio_pl1_updates_power_preserving_other_fields_and_respects_caps() {
+        let pl = |watts: u64, enabled: u64, clamp: u64, win: u64| {
+            (watts * 8) | (enabled << 15) | (clamp << 16) | win
+        };
+        let win = (0x14 << 17) | (1 << 22);
+        let pl2 = pl(38, 1, 0, 1 << 17);
+        let mmio = (pl2 << 32) | pl(10, 1, 1, win);
+        let msr = (pl2 << 32) | pl(28, 1, 1, win);
+        let tdp = 28 * 8;
+        let updated = raise_mmio_pl1(UNITS, mmio, Some(msr), Some(tdp), 18).unwrap();
+        assert_eq!(updated.previous_mw, 10_000);
+        assert_eq!(updated.applied_mw, 18_000);
+        assert_eq!(updated.cap_mw, 28_000);
+        assert_eq!(updated.value >> 32, pl2);
+        assert_eq!(updated.value >> 63, 0);
+        assert_eq!(updated.value & (1 << 15), 1 << 15);
+        assert_eq!(updated.value & (1 << 16), 1 << 16);
+        assert_eq!(updated.value & (0x7f << 17), win);
+        assert_eq!(format_watts(updated.applied_mw), "18.0W");
+
+        // Clamped to TDP/MSR PL1.
+        let clamped = raise_mmio_pl1(UNITS, mmio, Some(msr), Some(tdp), 45).unwrap();
+        assert_eq!(clamped.applied_mw, 28_000);
+        assert_eq!(clamped.cap_mw, 28_000);
+
+        // Locked or unreadable registers are refused.
+        assert_eq!(
+            raise_mmio_pl1(UNITS, mmio | (1 << 63), Some(msr), Some(tdp), 18),
+            Err("MMIO limit register is locked")
+        );
+        assert_eq!(
+            raise_mmio_pl1(UNITS, 0, Some(msr), Some(tdp), 18),
+            Err("MMIO limit register is not readable")
+        );
+        assert_eq!(
+            raise_mmio_pl1(UNITS, u64::MAX, Some(msr), Some(tdp), 18),
+            Err("MMIO limit register is not readable")
+        );
     }
 }

@@ -116,6 +116,54 @@ fn intel_gpu_driver_takes_auto_i915_or_xe_and_the_option_round_trips() {
 }
 
 #[test]
+fn intel_pl1_watts_and_pack_budget_mib_round_trip_and_validate() {
+    let plain = System::parse("--system").unwrap();
+    assert_eq!(plain.intel_pl1_watts, None);
+    assert_eq!(plain.pack_budget_mib, None);
+    assert_eq!(plain.to_string(), "--system");
+    for (text, watts, mib) in [
+        ("--system --intel-pl1-watts 18", Some(18), None),
+        ("--system --pack-budget-mib 128", None, Some(128)),
+        (
+            "--system --intel-pl1-watts 15 --pack-budget-mib 64",
+            Some(15),
+            Some(64),
+        ),
+        (
+            "--system --intel-pl1-watts 65 --pack-budget-mib 1024",
+            Some(65),
+            Some(1024),
+        ),
+    ] {
+        let options = System::parse(text).unwrap();
+        assert_eq!(options.intel_pl1_watts, watts);
+        assert_eq!(options.pack_budget_mib, mib);
+        assert_eq!(options.to_string(), text);
+    }
+    for (text, error) in [
+        ("--system --intel-pl1-watts", Error::IntelPl1Watts),
+        ("--system --intel-pl1-watts 4", Error::IntelPl1Watts),
+        ("--system --intel-pl1-watts 66", Error::IntelPl1Watts),
+        ("--system --intel-pl1-watts x", Error::IntelPl1Watts),
+        (
+            "--system --intel-pl1-watts 15 --intel-pl1-watts 18",
+            Error::DuplicateIntelPl1Watts,
+        ),
+        ("--system --pack-budget-mib", Error::PackBudgetMib),
+        ("--system --pack-budget-mib 62", Error::PackBudgetMib),
+        ("--system --pack-budget-mib 129", Error::PackBudgetMib),
+        ("--system --pack-budget-mib 1026", Error::PackBudgetMib),
+        ("--system --pack-budget-mib x", Error::PackBudgetMib),
+        (
+            "--system --pack-budget-mib 64 --pack-budget-mib 128",
+            Error::DuplicatePackBudgetMib,
+        ),
+    ] {
+        assert_eq!(System::parse(text).err(), Some(error), "{text}");
+    }
+}
+
+#[test]
 fn i915_guc_takes_auto_off_or_on_and_the_option_round_trips() {
     use crate::intel_guc::Setting;
     let plain = System::parse("--system").unwrap();

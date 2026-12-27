@@ -541,6 +541,20 @@ pub const I915_GUC: &str = "--i915-guc";
 /// revision stays 13.
 pub const INTEL_GPU_DRIVER: &str = "--intel-gpu-driver";
 
+/// Raises Intel's memory-mapped package PL1 (`MCHBAR + 0x59A0`) to this many
+/// watts when unlocked, clamped to the package's TDP and enabled MSR PL1
+/// (`--intel-pl1-watts W`, 5 to 65; unset leaves firmware's limit alone). A
+/// hand-written opt-in setup never writes, so the options revision stays 13.
+pub const INTEL_PL1_WATTS: &str = "--intel-pl1-watts";
+
+/// Overrides the automatic persistent translation pack budget in MiB
+/// (`--pack-budget-mib M`, 64 to 1024 in steps of 2; unset uses
+/// [`crate::host_memory::pack_budget`]), allowing low-memory integrated-GPU
+/// PCs to trade idle GPU headroom for an on-demand SSD pack while keeping
+/// `GUEST_LEAST` and `GPU_STARVED`. A hand-written opt-in setup never writes,
+/// so the options revision stays 13.
+pub const PACK_BUDGET_MIB: &str = "--pack-budget-mib";
+
 /// With `--tlbi-keep on`, also walk every entry verification keeps in full
 /// and drop it, counted as a mismatch, where the walk differs
 /// (`--tlbi-verify-check`): a debug safety mode, hand-written like
@@ -1016,6 +1030,12 @@ pub struct System {
     /// [`INTEL_GPU_DRIVER`]'s value, unset where the line has none
     /// ([`Self::intel_gpu_driver`]).
     pub intel_gpu_driver: Option<crate::intel_driver::Choice>,
+    /// Target watts for Intel's memory-mapped PL1 (`MCHBAR + 0x59A0`), unset
+    /// where the line has none ([`INTEL_PL1_WATTS`]).
+    pub intel_pl1_watts: Option<u32>,
+    /// Override for the persistent translation pack budget in MiB, unset
+    /// where the line has none ([`PACK_BUDGET_MIB`]).
+    pub pack_budget_mib: Option<u64>,
     /// Walk every entry a kept context's verification keeps in full as
     /// well ([`TLBI_VERIFY_CHECK`]).
     pub tlbi_verify_check: bool,
@@ -1251,6 +1271,8 @@ impl Default for System {
             tlbi_keep: None,
             i915_guc: None,
             intel_gpu_driver: None,
+            intel_pl1_watts: None,
+            pack_budget_mib: None,
             tlbi_verify_check: false,
             share_aliases: None,
             refill_cap: None,
@@ -1995,6 +2017,8 @@ impl fmt::Display for System {
             INTEL_GPU_DRIVER,
             self.intel_gpu_driver.map(crate::intel_driver::Choice::name),
         )?;
+        line.value(INTEL_PL1_WATTS, self.intel_pl1_watts)?;
+        line.value(PACK_BUDGET_MIB, self.pack_budget_mib)?;
         line.value(REFILL_CAP, self.refill_cap)?;
         line.flag(CORE_TRIAL, self.core_trial)?;
         line.value(TIER2, self.tier2.map(|on| if on { "on" } else { "off" }))?;
