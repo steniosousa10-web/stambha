@@ -99,7 +99,7 @@ fn on(option: &str) -> bool {
     value(option) == "on"
 }
 
-fn forks() -> [Fork; 34] {
+fn forks() -> [Fork; 35] {
     [
         Fork {
             valid: &["--acpi-hardware"],
@@ -346,6 +346,18 @@ fn forks() -> [Fork; 34] {
             duplicate: Some(Error::DuplicatePackBudgetMib),
         },
         Fork {
+            valid: &["--gpu-share-cap-mib 1280"],
+            set: |o, t| o.gpu_share_cap_mib = t["--gpu-share-cap-mib ".len()..].parse().ok(),
+            bad: &[
+                ("--gpu-share-cap-mib", Error::GpuShareCapMib),
+                ("--gpu-share-cap-mib 510", Error::GpuShareCapMib),
+                ("--gpu-share-cap-mib 1281", Error::GpuShareCapMib),
+                ("--gpu-share-cap-mib 4098", Error::GpuShareCapMib),
+                ("--gpu-share-cap-mib x", Error::GpuShareCapMib),
+            ],
+            duplicate: Some(Error::DuplicateGpuShareCapMib),
+        },
+        Fork {
             valid: &["--audio"],
             set: |o, _| o.audio = true,
             bad: &[],
@@ -448,6 +460,7 @@ fn setup_lines_and_the_stick_s_choices_mean_what_they_meant() {
         );
         assert_eq!(options.intel_pl1_watts, None);
         assert_eq!(options.pack_budget_mib, None);
+        assert_eq!(options.gpu_share_cap_mib, None);
         // No line setup or the stick writes gives the guest a speaker;
         // the boot's defaults do (apply_feature_defaults).
         assert!(!options.audio && !options.no_audio && !options.no_bluetooth_lend);

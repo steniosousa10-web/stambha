@@ -164,6 +164,34 @@ fn intel_pl1_watts_and_pack_budget_mib_round_trip_and_validate() {
 }
 
 #[test]
+fn gpu_share_cap_mib_round_trips_and_validates() {
+    let plain = System::parse("--system").unwrap();
+    assert_eq!(plain.gpu_share_cap_mib, None);
+    for (text, mib) in [
+        ("--system --gpu-share-cap-mib 512", Some(512)),
+        ("--system --gpu-share-cap-mib 1280", Some(1280)),
+        ("--system --gpu-share-cap-mib 4096", Some(4096)),
+    ] {
+        let options = System::parse(text).unwrap();
+        assert_eq!(options.gpu_share_cap_mib, mib);
+        assert_eq!(options.to_string(), text);
+    }
+    for (text, error) in [
+        ("--system --gpu-share-cap-mib", Error::GpuShareCapMib),
+        ("--system --gpu-share-cap-mib 510", Error::GpuShareCapMib),
+        ("--system --gpu-share-cap-mib 1281", Error::GpuShareCapMib),
+        ("--system --gpu-share-cap-mib 4098", Error::GpuShareCapMib),
+        ("--system --gpu-share-cap-mib x", Error::GpuShareCapMib),
+        (
+            "--system --gpu-share-cap-mib 1024 --gpu-share-cap-mib 1280",
+            Error::DuplicateGpuShareCapMib,
+        ),
+    ] {
+        assert_eq!(System::parse(text).err(), Some(error), "{text}");
+    }
+}
+
+#[test]
 fn i915_guc_takes_auto_off_or_on_and_the_option_round_trips() {
     use crate::intel_guc::Setting;
     let plain = System::parse("--system").unwrap();

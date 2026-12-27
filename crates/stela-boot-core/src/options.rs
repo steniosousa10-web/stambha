@@ -555,6 +555,12 @@ pub const INTEL_PL1_WATTS: &str = "--intel-pl1-watts";
 /// so the options revision stays 13.
 pub const PACK_BUDGET_MIB: &str = "--pack-budget-mib";
 
+/// Caps the integrated GPU's RAM share in MiB (`--gpu-share-cap-mib M`, 512
+/// to 4096 in steps of 2; unset uses the automatic plan), returning the saved
+/// memory directly to guest RAM so low-memory PCs swap less. A hand-written
+/// opt-in setup never writes, so the options revision stays 13.
+pub const GPU_SHARE_CAP_MIB: &str = "--gpu-share-cap-mib";
+
 /// With `--tlbi-keep on`, also walk every entry verification keeps in full
 /// and drop it, counted as a mismatch, where the walk differs
 /// (`--tlbi-verify-check`): a debug safety mode, hand-written like
@@ -1036,6 +1042,9 @@ pub struct System {
     /// Override for the persistent translation pack budget in MiB, unset
     /// where the line has none ([`PACK_BUDGET_MIB`]).
     pub pack_budget_mib: Option<u64>,
+    /// Cap on the integrated GPU's RAM share in MiB, unset where the line
+    /// has none ([`GPU_SHARE_CAP_MIB`]).
+    pub gpu_share_cap_mib: Option<u64>,
     /// Walk every entry a kept context's verification keeps in full as
     /// well ([`TLBI_VERIFY_CHECK`]).
     pub tlbi_verify_check: bool,
@@ -1273,6 +1282,7 @@ impl Default for System {
             intel_gpu_driver: None,
             intel_pl1_watts: None,
             pack_budget_mib: None,
+            gpu_share_cap_mib: None,
             tlbi_verify_check: false,
             share_aliases: None,
             refill_cap: None,
@@ -2019,6 +2029,7 @@ impl fmt::Display for System {
         )?;
         line.value(INTEL_PL1_WATTS, self.intel_pl1_watts)?;
         line.value(PACK_BUDGET_MIB, self.pack_budget_mib)?;
+        line.value(GPU_SHARE_CAP_MIB, self.gpu_share_cap_mib)?;
         line.value(REFILL_CAP, self.refill_cap)?;
         line.flag(CORE_TRIAL, self.core_trial)?;
         line.value(TIER2, self.tier2.map(|on| if on { "on" } else { "off" }))?;

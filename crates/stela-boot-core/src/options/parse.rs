@@ -107,6 +107,16 @@ impl ParseState<'_> {
                     .ok_or(Error::PackBudgetMib)?;
                 options.pack_budget_mib = Some(mib);
             }
+            GPU_SHARE_CAP_MIB => {
+                if options.gpu_share_cap_mib.is_some() {
+                    return Err(Error::DuplicateGpuShareCapMib);
+                }
+                let mib = value()
+                    .and_then(|word| word.parse::<u64>().ok())
+                    .filter(|mib| (512..=4096).contains(mib) && mib.is_multiple_of(2))
+                    .ok_or(Error::GpuShareCapMib)?;
+                options.gpu_share_cap_mib = Some(mib);
+            }
             REFILL_CAP => {
                 let pages = value()
                     .and_then(|word| word.parse::<usize>().ok())

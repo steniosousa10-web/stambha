@@ -1041,6 +1041,16 @@ fn shared_target(free: u64, gpu: GpuPlan) -> u64 {
     gpu_target(free).saturating_sub(own).max(GPU_LEAST) / ALIGNMENT * ALIGNMENT
 }
 
+/// [`shared_target`] capped to `cap_bytes` (`--gpu-share-cap-mib`) when set,
+/// never below [`GPU_LEAST`].
+fn shared_target_capped(free: u64, gpu: GpuPlan, cap_bytes: Option<u64>) -> u64 {
+    let base = shared_target(free, gpu);
+    match cap_bytes {
+        Some(cap) => base.min(cap.max(GPU_LEAST)) / ALIGNMENT * ALIGNMENT,
+        None => base,
+    }
+}
+
 /// How the heap is sized beside the GPUs that start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HeapRule {
@@ -1128,17 +1138,32 @@ impl HeapRule {
 /// [`GPU_STARVED`], takes the guest down to [`GUEST_LEAST`] where that does
 /// better. A guest share under [`GUEST_LEAST`] is a [`Shortfall`].
 pub fn sizes(free: u64, cores: usize, runners: usize, gpu: impl Into<GpuPlan>) -> Result<Sizes> {
-    let gpu = gpu.into();
+    sizes_inner(free, cores, runners, gpu.into(), None)
+}
+
+fn sizes_inner(
+    free: u64,
+    cores: usize,
+    runners: usize,
+    gpu: GpuPlan,
+    gpu_share_cap: Option<u64>,
+) -> Result<Sizes> {
     let low = low_memory(free);
-    let full = plan(free, cores, runners, gpu, GUEST_FLOOR, low)?;
-    let starved = |sizes: &Sizes| {
-        gpu.memory == GpuMemory::Shared && gpu_room(sizes, gpu) < starved_under(low)
+    let full = plan_inner(free, cores, runners, gpu, GUEST_FLOOR, low, gpu_share_cap)?;
+    let starved_limit = match gpu_share_cap {
+        Some(cap) => starved_under(low).min(cap),
+        None => starved_under(low),
     };
+    let starved =
+        |sizes: &Sizes| gpu.memory == GpuMemory::Shared && gpu_room(sizes, gpu) < starved_limit;
     match full {
         Some(sizes) if !starved(&sizes) => return Ok(sizes),
         _ => {}
     }
-    match (full, plan(free, cores, runners, gpu, GUEST_LEAST, low)?) {
+    match (
+        full,
+        plan_inner(free, cores, runners, gpu, GUEST_LEAST, low, gpu_share_cap)?,
+    ) {
         (Some(full), Some(least))
             if page_bound(&least, gpu.memory) <= page_bound(&full, gpu.memory) =>
         {
@@ -1149,7 +1174,17 @@ pub fn sizes(free: u64, cores: usize, runners: usize, gpu: impl Into<GpuPlan>) -
         (None, None) => {}
     }
     let mut needed = free.next_multiple_of(NEEDED_STEP);
-    while plan(needed, cores, runners, gpu, GUEST_LEAST, low_memory(needed))?.is_none() {
+    while plan_inner(
+        needed,
+        cores,
+        runners,
+        gpu,
+        GUEST_LEAST,
+        low_memory(needed),
+        gpu_share_cap,
+    )?
+    .is_none()
+    {
         needed += NEEDED_STEP;
     }
     Err(Shortfall {
@@ -1179,6 +1214,7 @@ pub fn starved_under(low: bool) -> u64 {
 /// [`sizes`] with the guest at `floor` at least, or `None` where that floor
 /// (and the GPU's least share) does not fit; `low` for the low-memory
 /// profile ([`low_memory`]).
+#[cfg(test)]
 fn plan(
     free: u64,
     cores: usize,
@@ -1186,6 +1222,18 @@ fn plan(
     gpu: GpuPlan,
     floor: u64,
     low: bool,
+) -> Result<Option<Sizes>> {
+    plan_inner(free, cores, runners, gpu, floor, low, None)
+}
+
+fn plan_inner(
+    free: u64,
+    cores: usize,
+    runners: usize,
+    gpu: GpuPlan,
+    floor: u64,
+    low: bool,
+    gpu_share_cap: Option<u64>,
 ) -> Result<Option<Sizes>> {
     let with_room = |share: u64, fallback: u64| -> Result<Option<Sizes>> {
         let sizes = budgeted_for(
@@ -1211,7 +1259,9 @@ fn plan(
     };
     let target = match gpu.memory {
         GpuMemory::Own => return with_share(0),
-        GpuMemory::Shared => shared_target(free.saturating_sub(gpu.aperture), gpu),
+        GpuMemory::Shared => {
+            shared_target_capped(free.saturating_sub(gpu.aperture), gpu, gpu_share_cap)
+        }
         // The display's pages where the guest keeps its floor beside them;
         // a host too small for both gives them none, and they come from
         // the heap.
@@ -1398,11 +1448,26 @@ pub fn sizes_with_room(
     room: u64,
     gpu: impl Into<GpuPlan>,
 ) -> Result<Sizes> {
+    sizes_with_room_and_gpu_cap(free, cores, runners, room, gpu, None)
+}
+
+/// [`sizes_with_room`] with an optional cap in MiB on an integrated GPU's
+/// RAM share (`--gpu-share-cap-mib`), returning the saved memory directly to
+/// guest RAM.
+pub fn sizes_with_room_and_gpu_cap(
+    free: u64,
+    cores: usize,
+    runners: usize,
+    room: u64,
+    gpu: impl Into<GpuPlan>,
+    gpu_share_cap_mib: Option<u64>,
+) -> Result<Sizes> {
     let gpu = gpu.into();
+    let cap = gpu_share_cap_mib.map(|mib| mib.saturating_mul(MIB));
     let low = low_memory(free).then_some(gpu);
-    match sizes(free.saturating_sub(room), cores, runners, gpu) {
-        Ok(sizes) => Ok(give_room(sizes, room, runners, low)),
-        Err(_) => sizes(free, cores, runners, gpu),
+    match sizes_inner(free.saturating_sub(room), cores, runners, gpu, cap) {
+        Ok(sizes) => Ok(give_room(sizes, room, runners, low, cap)),
+        Err(_) => sizes_inner(free, cores, runners, gpu, cap),
     }
 }
 
@@ -1412,10 +1477,16 @@ pub fn sizes_with_room(
 /// [`CODE_ALIGNMENT`]s; the guest takes the rest. On the low-memory
 /// profile (`low`, the GPU plan) what the window leaves goes first where
 /// 8 GB PCs ran out ([`low_rest`]).
-fn give_room(sizes: Sizes, room: u64, runners: usize, low: Option<GpuPlan>) -> Sizes {
+fn give_room(
+    sizes: Sizes,
+    room: u64,
+    runners: usize,
+    low: Option<GpuPlan>,
+    gpu_cap: Option<u64>,
+) -> Sizes {
     let sizes = give_window(sizes, room, runners);
     match low {
-        Some(gpu) => low_rest(sizes, gpu),
+        Some(gpu) => low_rest(sizes, gpu, gpu_cap),
         None => sizes,
     }
 }
@@ -1426,12 +1497,16 @@ fn give_room(sizes: Sizes, room: u64, runners: usize, low: Option<GpuPlan>) -> S
 /// [`GPU_FLOOR`]) up to the room [`GPU_FLOOR`] gives it ([`gpu_room`]), or
 /// else to the heap, past the guest's floor up to the heap's target at the
 /// window; the guest keeps the rest.
-fn low_rest(sizes: Sizes, gpu: GpuPlan) -> Sizes {
+fn low_rest(sizes: Sizes, gpu: GpuPlan, gpu_cap: Option<u64>) -> Sizes {
     match gpu.memory {
         GpuMemory::Shared => {
+            let floor = match gpu_cap {
+                Some(cap) => GPU_FLOOR.min(cap),
+                None => GPU_FLOOR,
+            };
             let spare = sizes.guest.saturating_sub(GUEST_LEAST);
             let more =
-                spare.min(GPU_FLOOR.saturating_sub(gpu_room(&sizes, gpu))) / ALIGNMENT * ALIGNMENT;
+                spare.min(floor.saturating_sub(gpu_room(&sizes, gpu))) / ALIGNMENT * ALIGNMENT;
             Sizes {
                 gpu: sizes.gpu + more,
                 guest: sizes.guest - more,

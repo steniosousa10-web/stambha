@@ -2306,3 +2306,36 @@ fn pack_budget_with_override_trades_gpu_headroom_while_keeping_floors() {
         assert!(gpu_room(&planned, GpuMemory::Shared) >= GPU_STARVED);
     }
 }
+
+#[test]
+fn sizes_with_gpu_share_cap_returns_headroom_to_guest() {
+    let free_8g = 7138 * MIB;
+    let plan = GpuPlan {
+        memory: GpuMemory::Shared,
+        aperture: 2 * MIB,
+        bounded: true,
+        fallback: false,
+        carve_out: 0,
+    };
+    let default = sizes_with_room(free_8g, 4, 4, 0, plan).unwrap();
+    let unchanged = sizes_with_room_and_gpu_cap(free_8g, 4, 4, 0, plan, None).unwrap();
+    assert_eq!(unchanged, default);
+
+    let capped_1280 =
+        sizes_with_room_and_gpu_cap(free_8g, 4, 4, 0, plan, Some(1280)).unwrap();
+    assert!(capped_1280.gpu <= 1280 * MIB);
+    assert!(page_bound(&capped_1280, GpuMemory::Shared) <= 1280 * MIB);
+    assert!(capped_1280.guest >= 3300 * MIB);
+    assert!(capped_1280.guest > default.guest);
+
+    let capped_1152 =
+        sizes_with_room_and_gpu_cap(free_8g, 4, 4, 0, plan, Some(1152)).unwrap();
+    assert!(capped_1152.gpu <= 1152 * MIB);
+    assert!(capped_1152.guest > capped_1280.guest);
+
+    let own = GpuPlan::from(GpuMemory::Own);
+    assert_eq!(
+        sizes_with_room_and_gpu_cap(free_8g, 4, 4, 0, own, Some(1280)).unwrap(),
+        sizes_with_room(free_8g, 4, 4, 0, own).unwrap()
+    );
+}

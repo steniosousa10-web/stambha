@@ -135,6 +135,7 @@ pub(super) fn reserve(
     cores: usize,
     ram: &[(usize, usize)],
     window: Option<u64>,
+    gpu_share_cap_mib: Option<u64>,
 ) -> Result<EngineMemory> {
     let (cores, sipi, sipi_taken) = match cores {
         1 => (1, 0, false),
@@ -164,7 +165,14 @@ pub(super) fn reserve(
     // A pack read on demand left part of its budget free: the window and
     // the guest share it.
     let room = crate::engine::translations::PACK_ROOM.load(core::sync::atomic::Ordering::Acquire);
-    let sizes = stela_boot_core::host_memory::sizes_with_room(free, cores, cores, room, plan)?;
+    let sizes = stela_boot_core::host_memory::sizes_with_room_and_gpu_cap(
+        free,
+        cores,
+        cores,
+        room,
+        plan,
+        gpu_share_cap_mib,
+    )?;
     let sizes = match window {
         Some(mib) => {
             let chosen = stela_boot_core::host_memory::with_window(sizes, mib << 20);
@@ -187,6 +195,14 @@ pub(super) fn reserve(
     // Linux's page bound follows the heap the boot runs with, after any
     // `--code-window`.
     let pages = stela_boot_core::host_memory::page_bound(&sizes, gpu);
+    if let Some(mib) = gpu_share_cap_mib {
+        output::arguments(format_args!(
+            "HOST GPU SHARE CAP --gpu-share-cap-mib {mib}: gpu={}M pages={}M guest={}M\n",
+            sizes.gpu >> 20,
+            pages >> 20,
+            sizes.guest >> 20,
+        ));
+    }
     let held = stela_boot_core::host_memory::held_bound(&sizes, plan);
     output::arguments(format_args!(
         "HOST MEMORY free={}M heap={}M code={}M window={}M kept={}M pool={}M guest={}M gpu={}M \

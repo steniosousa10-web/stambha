@@ -112,6 +112,8 @@ pub enum Error {
     DuplicateIntelPl1Watts,
     PackBudgetMib,
     DuplicatePackBudgetMib,
+    GpuShareCapMib,
+    DuplicateGpuShareCapMib,
     DuplicateAudioHpet,
     DuplicateNativePciIoapic,
     MissingAudioMode,
@@ -299,6 +301,10 @@ impl Error {
                 "--pack-budget-mib needs MiB in steps of 2, from 64 to 1024, such as 128"
             }
             Self::DuplicatePackBudgetMib => "--pack-budget-mib must occur once",
+            Self::GpuShareCapMib => {
+                "--gpu-share-cap-mib needs MiB in steps of 2, from 512 to 4096, such as 1280"
+            }
+            Self::DuplicateGpuShareCapMib => "--gpu-share-cap-mib must occur once",
             Self::DuplicateAudioHpet => "duplicate audio HPET handoff",
             Self::DuplicateNativePciIoapic => "duplicate native PCI IOAPIC handoff",
             Self::MissingAudioMode => "missing audio check mode",

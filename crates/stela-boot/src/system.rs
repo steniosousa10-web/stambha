@@ -931,7 +931,12 @@ fn load(
     };
     crate::status::begin("Setting up Stambha's memory");
     let mut image = memory::prepare_image(&snapshot)?;
-    let mut memory = memory::reserve(cores, &image.ram, system.code_window)?;
+    let mut memory = memory::reserve(
+        cores,
+        &image.ram,
+        system.code_window,
+        system.gpu_share_cap_mib,
+    )?;
     if let stela_boot_core::host_core::Plan::Reserve { executors } = host_core {
         let reserved = memory.native_resources.cores as usize;
         match stela_boot_core::host_core::confirm(executors, reserved, reserved) {
